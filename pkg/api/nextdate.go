@@ -11,69 +11,50 @@ import (
 
 const DateLayout = "20060102"
 
-func truncateDate(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-}
-
-func afterNow(date, now time.Time) bool {
-	return date.After(now)
-}
-
 func NextDate(now time.Time, dstart string, repeat string) (string, error) {
 	repeat = strings.TrimSpace(repeat)
 	if repeat == "" {
 		return "", errors.New("empty repeat")
 	}
 
-	start, err := time.ParseInLocation(DateLayout, dstart, now.Location())
+	start, err := time.Parse(DateLayout, dstart)
 	if err != nil {
 		return "", fmt.Errorf("bad start date: %v", err)
 	}
 
-	parts := strings.Fields(repeat)
-	if len(parts) == 0 {
-		return "", errors.New("bad repeat format")
-	}
+	date := start
 
-	stepOnce := func(d time.Time) (time.Time, error) {
+	now = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
+	step := func() error {
+		parts := strings.Fields(repeat)
 		switch parts[0] {
 		case "y":
-			y, m, day := d.Date()
-			nextYear := y + 1
-			if m == time.February && day == 29 {
-				if _, err := time.ParseInLocation(DateLayout, fmt.Sprintf("%04d0229", nextYear), d.Location()); err != nil {
-					return time.Date(nextYear, time.March, 1, 0, 0, 0, 0, d.Location()), nil
-				}
-				return time.Date(nextYear, time.February, 29, 0, 0, 0, 0, d.Location()), nil
-			}
-			return d.AddDate(1, 0, 0), nil
+			date = date.AddDate(1, 0, 0)
+			return nil
 
 		case "d":
 			if len(parts) != 2 {
-				return time.Time{}, errors.New("bad d format")
+				return errors.New("bad d format")
 			}
 			n, err := strconv.Atoi(parts[1])
 			if err != nil || n < 1 || n > 400 {
-				return time.Time{}, errors.New("bad d interval")
+				return errors.New("bad d interval")
 			}
-			return d.AddDate(0, 0, n), nil
+			date = date.AddDate(0, 0, n)
+			return nil
 
 		default:
-			return time.Time{}, errors.New("unsupported repeat")
+			return errors.New("unsupported repeat")
 		}
 	}
 
-	today := truncateDate(now)
-	date := start
-
-	date, err = stepOnce(date)
-	if err != nil {
+	if err := step(); err != nil {
 		return "", err
 	}
 
-	for !afterNow(date, today) {
-		date, err = stepOnce(date)
-		if err != nil {
+	for !date.After(now) {
+		if err := step(); err != nil {
 			return "", err
 		}
 	}
