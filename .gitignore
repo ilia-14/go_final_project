@@ -1,0 +1,5 @@
+# macOS служебный файл
+.DS_Store
+
+# SQLite база данных
+scheduler.db
