@@ -2,9 +2,11 @@ package db
 
 import (
 	"database/sql"
-	"fmt"
+	"errors"
 	"strconv"
 )
+
+var ErrNotFound = errors.New("task not found")
 
 type Task struct {
 	ID      string `json:"id"`
@@ -83,7 +85,7 @@ func GetTask(id string) (*Task, error) {
 	row := db.QueryRow(`SELECT id, date, title, comment, repeat FROM scheduler WHERE id = ?`, id)
 	if err := row.Scan(&idi, &date, &title, &comment, &repeat); err != nil {
 		if err == sql.ErrNoRows {
-			return nil, nil
+			return nil, ErrNotFound
 		}
 		return nil, err
 	}
@@ -112,7 +114,7 @@ func UpdateTask(task *Task) error {
 		return err
 	}
 	if aff == 0 {
-		return fmt.Errorf("incorrect id for updating task")
+		return ErrNotFound
 	}
 	return nil
 }
@@ -127,7 +129,7 @@ func DeleteTask(id string) error {
 		return err
 	}
 	if aff == 0 {
-		return fmt.Errorf("incorrect id for deleting task")
+		return ErrNotFound
 	}
 	return nil
 }
@@ -142,7 +144,7 @@ func UpdateDate(next string, id string) error {
 		return err
 	}
 	if aff == 0 {
-		return fmt.Errorf("incorrect id for updating date")
+		return ErrNotFound
 	}
 	return nil
 }

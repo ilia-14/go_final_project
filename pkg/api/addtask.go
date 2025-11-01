@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -20,78 +21,84 @@ func taskHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		deleteTaskHandler(w, r)
 	default:
-		http.Error(w, "unsupported method", http.StatusMethodNotAllowed)
+		writeErrorMsg(w, http.StatusMethodNotAllowed, "unsupported method")
 	}
 }
 
 func addTaskHandler(w http.ResponseWriter, r *http.Request) {
 	var task db.Task
 	if err := json.NewDecoder(r.Body).Decode(&task); err != nil {
-		writeError(w, err)
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
 	if task.Title == "" {
-		writeErrorMsg(w, "Не указан заголовок задачи")
+		writeErrorMsg(w, http.StatusBadRequest, "Не указан заголовок задачи")
 		return
 	}
 
 	if err := checkDate(&task); err != nil {
-		writeError(w, err)
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
 	id, err := db.AddTask(&task)
 	if err != nil {
-		writeError(w, err)
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	writeJSON(w, map[string]string{"id": strconv.FormatInt(id, 10)})
+	writeJSON(w, http.StatusOK, map[string]string{"id": strconv.FormatInt(id, 10)})
 }
 
 func getTaskHandler(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if id == "" {
-		writeErrorMsg(w, "Не указан идентификатор")
+		writeErrorMsg(w, http.StatusBadRequest, "Не указан идентификатор")
 		return
 	}
 
 	t, err := db.GetTask(id)
 	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if t == nil {
-		writeErrorMsg(w, "Задача не найдена")
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	writeJSON(w, t)
+	if t == nil {
+		writeErrorMsg(w, http.StatusNotFound, "Задача не найдена")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, t)
 }
 
 func editTaskHandler(w http.ResponseWriter, r *http.Request) {
 	var task db.Task
 	if err := json.NewDecoder(r.Body).Decode(&task); err != nil {
-		writeError(w, err)
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+
 	if task.ID == "" {
-		writeErrorMsg(w, "Не указан идентификатор")
+		writeErrorMsg(w, http.StatusBadRequest, "Не указан идентификатор")
 		return
 	}
 	if task.Title == "" {
-		writeErrorMsg(w, "Не указан заголовок задачи")
+		writeErrorMsg(w, http.StatusBadRequest, "Не указан заголовок задачи")
 		return
 	}
 
 	if err := checkDate(&task); err != nil {
-		writeError(w, err)
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
 	if err := db.UpdateTask(&task); err != nil {
-		writeError(w, err)
+		if errors.Is(err, db.ErrNotFound) {
+			writeErrorMsg(w, http.StatusNotFound, "Задача не найдена")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -101,12 +108,16 @@ func editTaskHandler(w http.ResponseWriter, r *http.Request) {
 func deleteTaskHandler(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if id == "" {
-		writeErrorMsg(w, "Не указан идентификатор")
+		writeErrorMsg(w, http.StatusBadRequest, "Не указан идентификатор")
 		return
 	}
 
 	if err := db.DeleteTask(id); err != nil {
-		writeError(w, err)
+		if errors.Is(err, db.ErrNotFound) {
+			writeErrorMsg(w, http.StatusNotFound, "Задача не найдена")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -145,24 +156,24 @@ func checkDate(task *db.Task) error {
 	return nil
 }
 
-func writeJSON(w http.ResponseWriter, data any) {
+func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(data)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
 }
 
 func writeOK(w http.ResponseWriter) {
-	writeJSON(w, struct{}{})
+	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-func writeError(w http.ResponseWriter, err error) {
+func writeError(w http.ResponseWriter, status int, err error) {
 	msg := "unknown error"
 	if err != nil {
 		msg = err.Error()
 	}
-	writeJSON(w, map[string]string{"error": msg})
+	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-func writeErrorMsg(w http.ResponseWriter, msg string) {
-	writeJSON(w, map[string]string{"error": msg})
+func writeErrorMsg(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
 }

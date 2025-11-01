@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -9,45 +10,53 @@ import (
 
 func taskDoneHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, map[string]string{"error": "метод не поддерживается"})
+		writeErrorMsg(w, http.StatusMethodNotAllowed, "Метод не поддерживается")
 		return
 	}
 
 	id := r.URL.Query().Get("id")
 	if id == "" {
-		writeJSON(w, map[string]string{"error": "Не указан идентификатор"})
+		writeErrorMsg(w, http.StatusBadRequest, "Не указан идентификатор")
 		return
 	}
 
 	t, err := db.GetTask(id)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
-		return
-	}
-	if t == nil {
-		writeJSON(w, map[string]string{"error": "Задача не найдена"})
+		if errors.Is(err, db.ErrNotFound) {
+			writeErrorMsg(w, http.StatusNotFound, "Задача не найдена")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
 	if t.Repeat == "" {
 		if err := db.DeleteTask(id); err != nil {
-			writeJSON(w, map[string]string{"error": err.Error()})
+			if errors.Is(err, db.ErrNotFound) {
+				writeErrorMsg(w, http.StatusNotFound, "Задача не найдена")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, map[string]any{})
+		writeOK(w)
 		return
 	}
 
 	now := time.Now()
 	next, err := NextDate(now, t.Date, t.Repeat)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	if err := db.UpdateDate(next, id); err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		if errors.Is(err, db.ErrNotFound) {
+			writeErrorMsg(w, http.StatusNotFound, "Задача не найдена")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	writeJSON(w, map[string]any{})
+	writeOK(w)
 }

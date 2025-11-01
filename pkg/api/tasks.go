@@ -12,17 +12,15 @@ type TasksResp struct {
 
 func tasksHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, map[string]string{"error": "метод не поддерживается"})
+		writeErrorMsg(w, http.StatusMethodNotAllowed, "Метод не поддерживается")
 		return
 	}
 
 	tasks, err := db.Tasks(50)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if tasks == nil {
-		tasks = []*db.Task{}
-	}
-	writeJSON(w, TasksResp{Tasks: tasks})
+
+	writeJSON(w, http.StatusOK, TasksResp{Tasks: tasks})
 }
